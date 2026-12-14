@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import StatCard from "../components/common/StatCard";
 import MetroMap from "../components/maps/MetroMap";
 import {
@@ -22,6 +22,7 @@ export default function OperationsSimulator() {
   const [delayMinutes, setDelayMinutes] = useState(5);
   const [disruptStationId, setDisruptStationId] = useState("");
   const [error, setError] = useState(null);
+  const pollingRef = useRef(false);
 
   useEffect(() => {
     Promise.all([fetchNetwork(), fetchStations(), fetchSimulationStatus(false)])
@@ -40,11 +41,21 @@ export default function OperationsSimulator() {
   useEffect(() => {
     if (simState?.session?.status !== "running") return undefined;
     const timer = setInterval(() => {
+      if (pollingRef.current) return;
+      pollingRef.current = true;
       fetchSimulationStatus(true)
         .then((data) => {
-          if (data?.session) setSimState(data);
+          if (data?.session) {
+            setSimState(data);
+            setError(null);
+          }
         })
-        .catch(() => {});
+        .catch((err) => {
+          setError(err?.response?.data?.detail || err?.message || "Simulation tick failed");
+        })
+        .finally(() => {
+          pollingRef.current = false;
+        });
     }, 1800);
     return () => clearInterval(timer);
   }, [simState?.session?.status]);
@@ -65,31 +76,56 @@ export default function OperationsSimulator() {
   }
 
   async function handlePause() {
-    const data = await pauseSimulation();
-    setSimState(data);
+    setError(null);
+    try {
+      const data = await pauseSimulation();
+      setSimState(data);
+    } catch (err) {
+      setError(err?.response?.data?.detail || err?.message || "Failed to pause simulation");
+    }
   }
 
   async function handleResume() {
-    const data = await resumeSimulation();
-    setSimState(data);
+    setError(null);
+    try {
+      const data = await resumeSimulation();
+      setSimState(data);
+    } catch (err) {
+      setError(err?.response?.data?.detail || err?.message || "Failed to resume simulation");
+    }
   }
 
   async function handleReset() {
-    const data = await resetSimulation();
-    setSimState(data);
-    if (data.trains?.length > 0) setSelectedTrainId(data.trains[0].id);
+    setError(null);
+    try {
+      const data = await resetSimulation();
+      setSimState(data);
+      if (data.trains?.length > 0) setSelectedTrainId(data.trains[0].id);
+    } catch (err) {
+      setError(err?.response?.data?.detail || err?.message || "Failed to reset simulation");
+    }
   }
 
   async function handleDelay() {
     if (!selectedTrainId) return;
-    const res = await triggerTrainDelay(selectedTrainId, Number(delayMinutes));
-    if (res?.state) setSimState(res.state);
+    setError(null);
+    try {
+      const res = await triggerTrainDelay(selectedTrainId, Number(delayMinutes));
+      if (res?.state) setSimState(res.state);
+    } catch (err) {
+      setError(err?.response?.data?.detail || err?.message || "Failed to apply delay");
+    }
   }
 
   async function handleDisruption() {
     if (!disruptStationId) return;
-    const res = await triggerStationDisruption(Number(disruptStationId), "Simulated station stoppage");
-    if (res?.state) setSimState(res.state);
+    setError(null);
+    try {
+      const res = await triggerStationDisruption(Number(disruptStationId), "Simulated station stoppage");
+      if (res?.state) setSimState(res.state);
+    } catch (err) {
+      setError(err?.response?.data?.detail || err?.message || "Failed to trigger disruption");
+    }
   }
 
   const trains = simState?.trains || [];
